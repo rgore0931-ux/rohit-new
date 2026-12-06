@@ -1,4 +1,5 @@
 import os
+from datetime import date
 
 from dotenv import load_dotenv
 from flask import Flask, jsonify, request
@@ -31,8 +32,9 @@ def add_cors_headers(response):
     response.headers["Access-Control-Allow-Origin"] = os.environ.get(
         "FRONTEND_ORIGIN", "*"
     )
-    response.headers["Access-Control-Allow-Headers"] = "Content-Type"
+    response.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
     response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+    response.headers["Vary"] = "Origin"
     return response
 
 
@@ -74,15 +76,32 @@ def create_event():
     if not isinstance(body, dict):
         return jsonify({"error": "Send event details as a JSON object."}), 400
     required = ("title", "category", "date", "location", "capacity", "organizer_id")
-    missing = [field for field in required if body.get(field) in (None, "")]
+    missing = [
+        field
+        for field in required
+        if body.get(field) is None or (
+            isinstance(body.get(field), str) and not body[field].strip()
+        )
+    ]
     if missing:
         return jsonify({"error": "Missing required fields: " + ", ".join(missing)}), 400
+    for field in ("title", "category", "date", "location", "organizer_id"):
+        if isinstance(body[field], str):
+            body[field] = body[field].strip()
+    if not body["title"] or not body["category"] or not body["location"]:
+        return jsonify({"error": "Title, category, and location cannot be blank."}), 400
+    if isinstance(body["capacity"], bool) or isinstance(body["capacity"], float):
+        return jsonify({"error": "Capacity must be a whole number."}), 400
     try:
         body["capacity"] = int(body["capacity"])
     except (TypeError, ValueError):
         return jsonify({"error": "Capacity must be a whole number."}), 400
-    if body["capacity"] < 1:
-        return jsonify({"error": "Capacity must be at least 1."}), 400
+    if body["capacity"] < 1 or body["capacity"] > 5000:
+        return jsonify({"error": "Capacity must be between 1 and 5000."}), 400
+    try:
+        date.fromisoformat(body["date"])
+    except (TypeError, ValueError):
+        return jsonify({"error": "Date must use the YYYY-MM-DD format."}), 400
     response = get_supabase().table("events").insert(body).execute()
     return jsonify(response.data[0] if response.data else body), 201
 
@@ -102,8 +121,9 @@ def list_registrations():
 @app.get("/api/me/registrations")
 def list_user_registrations():
     user_id = request.args.get("user_id")
-    if not user_id:
+    if not user_id or not user_id.strip():
         return jsonify({"error": "The user_id query parameter is required."}), 400
+    user_id = user_id.strip()
     response = (
         get_supabase()
         .table("registrations")
@@ -116,6 +136,9 @@ def list_user_registrations():
 
 @app.get("/api/events/<event_id>/registrations")
 def list_event_registrations(event_id):
+    event_id = event_id.strip()
+    if not event_id:
+        return jsonify({"error": "event_id is required."}), 400
     response = (
         get_supabase()
         .table("registrations")
@@ -129,8 +152,56 @@ def list_event_registrations(event_id):
 @app.post("/api/registrations")
 def create_registration():
     body = request.get_json(silent=True)
-    if not isinstance(body, dict) or not body.get("user_id") or not body.get("event_id"):
+    if not isinstance(body, dict):
         return jsonify({"error": "Both user_id and event_id are required."}), 400
+    user_id = body.get("user_id")
+    event_id = body.get("event_id")
+    if user_id is None or event_id is None:
+        return jsonify({"error": "Both user_id and event_id are required."}), 400
+    if isinstance(user_id, bool) or isinstance(event_id, bool):
+        return jsonify({"error": "Both user_id and event_id must be valid IDs."}), 400
+    user_id = str(user_id).strip()
+    event_id = str(event_id).strip()
+    if not user_id or not event_id:
+        return jsonify({"error": "Both user_id and event_id are required."}), 400
+
+    event_response = (
+        get_supabase().table("events").select("id, capacity").eq("id", event_id).limit(1).execute()
+    )
+    if not event_response.data:
+        return jsonify({"error": "Event not found."}), 404
+
+    registration_response = (
+        get_supabase()
+        .table("registrations")
+        .select("id")
+        .eq("user_id", user_id)
+        .eq("event_id", event_id)
+        .limit(1)
+        .execute()
+    )
+    if registration_response.data:
+        return jsonify({"error": "This user is already registered for the event."}), 409
+
+    capacity = event_response.data[0].get("capacity")
+    if capacity is not None:
+        try:
+            capacity = int(capacity)
+        except (TypeError, ValueError):
+            capacity = None
+        if capacity is not None:
+            count_response = (
+                get_supabase()
+                .table("registrations")
+                .select("id")
+                .eq("event_id", event_id)
+                .execute()
+            )
+            if len(count_response.data or []) >= capacity:
+                return jsonify({"error": "This event is full."}), 409
+
+    body["user_id"] = user_id
+    body["event_id"] = event_id
     response = get_supabase().table("registrations").insert(body).execute()
     return jsonify(response.data[0] if response.data else body), 201
 

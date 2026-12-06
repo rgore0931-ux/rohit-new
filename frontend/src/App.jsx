@@ -210,7 +210,7 @@ export default function App() {
       <main className="workspace" id="top">
         {error && <div className="error-banner" role="alert"><CircleHelp size={19} /><span><strong>Some live data could not load.</strong> {error}</span><button onClick={loadData}>Retry</button></div>}
 
-        {view === 'reports' || role === 'admin' ? (
+        {view === 'reports' ? (
           <Reports events={events} users={users} registrations={registrations} loading={loading} onRefresh={loadData} />
         ) : view === 'passes' ? (
           <Passes registrations={myRegistrations} events={events} allRegistrations={registrations} onDetails={showDetails} onBrowse={() => setView('discover')} />
