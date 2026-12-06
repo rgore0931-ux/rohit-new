@@ -1,4 +1,377 @@
-import React,{useEffect,useMemo,useState}from'react';import{CalendarDays,Compass,Ticket,Users,BarChart3,Network,MapPin,Search,RefreshCw,Plus,X,Check,ArrowUpRight}from'lucide-react';import{api,rows}from'./api';
-const cats=['All','Tech & AI','Arts & Music','Athletics','Career'];const pics=['photo-1516321318423-f06f85e504b3','photo-1517245386807-bb43f82c33c4','photo-1506157786151-b8491531f063'];const title=e=>e.title||e.name||'Campus event';const userKey=u=>u.id||u.user_id||u.email||'';const regCount=(rs,e)=>rs.filter(r=>String(r.event_id)===String(e.id)).length;const status=(e,n)=>n>=Number(e.capacity||100)?'FULL':n/Number(e.capacity||100)>=.8?'FILLING FAST':'OPEN';
-export default function App(){const[events,E]=useState([]),[users,U]=useState([]),[regs,R]=useState([]),[mine,M]=useState([]),[role,Role]=useState('student'),[uid,Uid]=useState(''),[tab,Tab]=useState('discover'),[cat,Cat]=useState('All'),[search,S]=useState(''),[error,Err]=useState(''),[loading,L]=useState(true),[modal,Modal]=useState(null),[toast,Toast]=useState('');async function load(){L(true);Err('');let results=await Promise.allSettled([api.events(),api.users(),api.registrations()]);if(results[0].status==='fulfilled')E(rows(results[0].value));if(results[1].status==='fulfilled')U(rows(results[1].value));if(results[2].status==='fulfilled')R(rows(results[2].value));let bad=results.filter(x=>x.status==='rejected');if(bad.length)Err(bad.map(x=>x.reason.message).join(' · '));L(false)}useEffect(()=>{load()},[]);useEffect(()=>{if(!uid&&users.length)Uid(String(userKey(users[0])))},[users]);useEffect(()=>{if(uid)api.mine(uid).then(x=>M(rows(x))).catch(()=>M(regs.filter(r=>String(r.user_id)===uid)))},[uid,regs]);const filtered=useMemo(()=>events.filter(e=>(cat==='All'||(e.category||e.type)===cat)&&title(e).toLowerCase().includes(search.toLowerCase())&&(tab!=='hosted'||String(e.organizer_id)===uid)),[events,cat,search,tab,uid]);async function showAttendees(e){try{let data=await api.attendees(e.id);Modal({kind:'attendees',event:e,data:rows(data)})}catch(x){Toast(x.message)}}async function showDetails(e){try{let data=await api.event(e.id);Modal(data&&typeof data==='object'&&!Array.isArray(data)?(data.event||data):e)}catch(x){Modal(e);Toast(x.message)}}async function register(e){try{await api.register({user_id:uid,event_id:e.id});Toast('Spot reserved');await load()}catch(x){Toast(x.message)}}async function newEvent(ev){ev.preventDefault();let f=new FormData(ev.currentTarget),body={title:f.get('title'),description:f.get('description'),category:f.get('category'),date:f.get('date'),location:f.get('location'),capacity:Number(f.get('capacity')),organizer_id:uid};try{await api.createEvent(body);Modal(null);await load();Toast('Event published')}catch(x){Toast(x.message)}}return <div className="app"><header><div className="bar"><div className="brand"><span className="logo"><Network size={22}/></span><span><b>StudentHub</b><small>Northgate State</small></span></div><nav>{[['discover','Discover',Compass],['passes','My passes',Ticket],...(role==='organizer'?[['hosted','Organizer studio',CalendarDays]]:[]),...(role==='admin'?[['reports','Platform reports',BarChart3]]:[])].map(([k,v,I])=><button className={tab===k?'active':''} onClick={()=>Tab(k)} key={k}><I size={16}/>{v}</button>)}</nav><div className="controls"><label>Role<select value={role} onChange={x=>{Role(x.target.value);Tab(x.target.value==='admin'?'reports':'discover')}}><option value="student">Student</option><option value="organizer">Organizer</option><option value="admin">Admin</option></select></label><label>User<select value={uid} onChange={x=>Uid(x.target.value)}>{users.map(u=><option key={userKey(u)} value={userKey(u)}>{u.name||u.email||userKey(u)}</option>)}</select></label><button className="refresh" onClick={load}><RefreshCw size={17}/></button></div></div></header><main>{error&&<div className="error">Could not load all live data: {error}<button onClick={load}>Retry</button></div>}{tab==='reports'||role==='admin'?<><div className="pagehead"><div><small>Campus network / overview</small><h1>Platform reports</h1><p>Event activity and registrations across campus.</p></div><button className="btn light" onClick={load}><RefreshCw size={16}/> Refresh</button></div><div className="stats">{[[CalendarDays,'Total events',events.length],[Users,'Registrations',regs.length],[Users,'Campus users',users.length],[BarChart3,'Average fill',events.length?Math.round(events.reduce((s,e)=>s+regCount(regs,e)/Number(e.capacity||100),0)/events.length*100)+'%':'—']].map(([I,l,v])=><article key={l}><I/><small>{l}</small><b>{v}</b><span><ArrowUpRight size={14}/> Live data</span></article>)}</div><section className="report"><h2>Event registration report</h2><div className="table"><div className="row labels"><span>Event</span><span>Organizer</span><span>Fill</span><span>Status</span></div>{events.map(e=>{let n=regCount(regs,e),pct=Math.min(100,Math.round(n/Number(e.capacity||100)*100));return <div className="row" key={e.id}><b>{title(e)}</b><span>{String(e.organizer_id||'—').slice(0,14)}</span><span>{n}/{e.capacity||'—'} ({pct}%)</span><em>{status(e,n)}</em></div>})}</div>{!events.length&&!loading&&<p className="empty">No events returned. Check the API routes.</p>}</section></>:tab==='passes'?<><div className="pagehead"><div><small>Your campus calendar</small><h1>My passes</h1><p>Events you’ve saved your spot for.</p></div></div><div className="cards">{mine.map(r=>{let e=events.find(x=>String(x.id)===String(r.event_id));return e&&<Card key={r.id||e.id} e={e} count={regCount(regs,e)} onClick={()=>showDetails(e)}/>})}</div>{!mine.length&&<div className="empty">No passes yet. Browse events to find your next plan.</div>}</>:<><section className="hero"><div><small>Your campus, in motion</small><h1>Find your people.<br/>Make it a moment.</h1><p>Discover workshops, live music, and campus traditions happening around you.</p><button className="btn white" onClick={()=>document.getElementById('events').scrollIntoView({behavior:'smooth'})}>Explore events <span>↘</span></button><div className="hero-count">✦ &nbsp;{events.length} events happening on campus</div></div><div className="hero-orb"><span>✳</span><i>Make a plan</i><b>Meet your crew</b></div></section><section id="events"><div className="section-head"><div><small>What’s happening</small><h2>{tab==='hosted'?'Your hosted events':'Upcoming events'}</h2><p>Little plans make the best stories.</p></div>{role==='organizer'&&<button className="btn primary" onClick={()=>Modal('create')}><Plus size={17}/> Create event</button>}</div><div className="tools"><div className="chips">{cats.map(c=><button className={cat===c?'chosen':''} onClick={()=>Cat(c)} key={c}>{c}</button>)}</div><label className="search"><Search size={17}/><input placeholder="Search events" value={search} onChange={x=>S(x.target.value)}/></label></div>{loading?<div className="empty">Loading events…</div>:<div className="cards">{filtered.map(e=><Card key={e.id} e={e} count={regCount(regs,e)} reserved={mine.some(r=>String(r.event_id)===String(e.id))} onClick={()=>showDetails(e)} onReserve={()=>register(e)} onAttendees={role==='organizer'&&String(e.organizer_id)===uid?()=>showAttendees(e):null}/>)}</div>}{!loading&&!filtered.length&&<div className="empty">No events yet. Try another category or come back soon.</div>}</section></>}<footer>StudentHub Campus Network <span>Tables: users · events · registrations</span></footer></main>{toast&&<div className="toast"><Check size={16}/>{toast}<button onClick={()=>Toast('')}><X size={14}/></button></div>}{modal==='create'&&<div className="shade" onClick={()=>Modal(null)}><section className="dialog" onClick={e=>e.stopPropagation()}><button className="x" onClick={()=>Modal(null)}><X/></button><small>Organizer studio</small><h2>Create an event</h2><form onSubmit={newEvent}><label>Title<input name="title" required/></label><label>Description<textarea name="description" rows="3"/></label><div className="formrow"><label>Category<select name="category">{cats.slice(1).map(c=><option key={c}>{c}</option>)}</select></label><label>Capacity<input name="capacity" type="number" defaultValue="50" min="1"/></label></div><div className="formrow"><label>Date<input name="date" type="date" required/></label><label>Location<input name="location" required/></label></div><button className="btn primary">Publish event</button></form></section></div>}{modal&&modal!=='create'&&<div className="shade" onClick={()=>Modal(null)}><section className="dialog" onClick={e=>e.stopPropagation()}><button className="x" onClick={()=>Modal(null)}><X/></button>{modal.kind==='attendees'?<><small>Event registrations</small><h2>{title(modal.event)} — Attendees</h2>{modal.data.length?modal.data.map((person,i)=><p key={person.id||i}>{person.name||person.email||person.user_id||'Student'}</p>):<p>No registrations yet.</p>}</>:<><small>Event details</small><h2>{title(modal)}</h2><p>{modal.description||'Join your campus community for this event.'}</p><p><CalendarDays size={16}/> &nbsp;{modal.date||modal.event_date||'Date to be announced'}</p><p><MapPin size={16}/> &nbsp;{modal.location||'Campus'}</p><button className="btn primary" onClick={()=>{register(modal);Modal(null)}}>Reserve a spot</button></>}</section></div>}</div>}
-function Card({e,count,onClick,onReserve,onAttendees,reserved}){let pct=Math.min(100,Math.round(count/Number(e.capacity||100)*100)),s=status(e,count),cover=e.image_url||('https://images.unsplash.com/'+pics[String(e.id||'a').length%pics.length]+'?auto=format&fit=crop&w=900&q=80');return <article className="card"><div className="cover" style={{backgroundImage:'linear-gradient(0deg,rgba(12,20,44,.2),transparent),url('+cover+')'}}><span className={'badge '+s.toLowerCase().replace(' ','-')}>{s}</span><span className="spark">✳</span></div><div className="cardbody"><div className="meta"><span>{e.category||e.type||'CAMPUS LIFE'}</span><span>{count}/{e.capacity||'∞'}</span></div><h3>{title(e)}</h3><p className="desc">{e.description||'A great chance to connect, learn, and enjoy campus life.'}</p><div className="facts"><span><CalendarDays size={15}/>{e.date||e.event_date||'Date TBA'}</span><span><MapPin size={15}/>{e.location||'Campus'}</span></div><div className="progress"><i style={{width:pct+'%'}}/></div></div><div className="actions"><button className="btn light small" onClick={onClick}>Details</button>{onAttendees&&<button className="btn light small" onClick={onAttendees}>Attendees</button>}{onReserve&&<button className={'btn small '+(reserved?'done':'primary')} disabled={reserved||s==='FULL'} onClick={onReserve}>{reserved?'Reserved':s==='FULL'?'Full':'Reserve spot'}</button>}</div></article>}
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Activity, ArrowDownToLine, ArrowRight, BadgeCheck, CalendarDays, Check,
+  ChevronDown, CircleHelp, Compass, LayoutDashboard, MapPin, Plus, RefreshCw,
+  Search, Ticket, Users, X,
+} from 'lucide-react';
+import { api, rows } from './api';
+
+const categories = ['All', 'Tech & AI', 'Arts & Music', 'Athletics', 'Career'];
+const photos = [
+  'photo-1516321318423-f06f85e504b3',
+  'photo-1517245386807-bb43f82c33c4',
+  'photo-1506157786151-b8491531f063',
+  'photo-1523580494863-6f3031224c94',
+];
+const label = (event) => event.title || event.name || 'Campus event';
+const userId = (user) => String(user?.id ?? user?.user_id ?? user?.email ?? '');
+const eventDate = (event) => event.date || event.event_date || 'Date to be announced';
+const eventCategory = (event) => event.category || event.type || 'Campus life';
+const registrationsFor = (registrations, event) => registrations.filter(
+  (registration) => String(registration.event_id) === String(event.id),
+);
+const attendanceStatus = (event, count) => {
+  const capacity = Number(event.capacity || 100);
+  if (count >= capacity) return 'FULL';
+  if (count / capacity >= 0.8) return 'FILLING FAST';
+  return 'OPEN';
+};
+
+export default function App() {
+  const [events, setEvents] = useState([]);
+  const [users, setUsers] = useState([]);
+  const [registrations, setRegistrations] = useState([]);
+  const [myRegistrations, setMyRegistrations] = useState([]);
+  const [role, setRole] = useState('student');
+  const [activeUser, setActiveUser] = useState('');
+  const [view, setView] = useState('discover');
+  const [category, setCategory] = useState('All');
+  const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [modal, setModal] = useState(null);
+  const [toast, setToast] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function loadData() {
+    setLoading(true);
+    setError('');
+    const results = await Promise.allSettled([
+      api.events(), api.users(), api.registrations(),
+    ]);
+    if (results[0].status === 'fulfilled') setEvents(rows(results[0].value));
+    if (results[1].status === 'fulfilled') setUsers(rows(results[1].value));
+    if (results[2].status === 'fulfilled') setRegistrations(rows(results[2].value));
+    const failures = results.filter((result) => result.status === 'rejected');
+    if (failures.length) {
+      setError(failures.map((result) => result.reason?.message || 'Request failed').join(' · '));
+    }
+    setLoading(false);
+  }
+
+  useEffect(() => { loadData(); }, []);
+
+  useEffect(() => {
+    if (!activeUser && users.length) setActiveUser(userId(users[0]));
+  }, [users, activeUser]);
+
+  useEffect(() => {
+    if (!activeUser) {
+      setMyRegistrations([]);
+      return;
+    }
+    let mounted = true;
+    api.mine(activeUser)
+      .then((response) => { if (mounted) setMyRegistrations(rows(response)); })
+      .catch(() => {
+        if (mounted) setMyRegistrations(registrations.filter((item) => String(item.user_id) === activeUser));
+      });
+    return () => { mounted = false; };
+  }, [activeUser, registrations]);
+
+  const currentUser = users.find((user) => userId(user) === activeUser);
+  const firstName = currentUser?.name?.split(' ')[0] || 'there';
+  const hostedEvents = events.filter((event) => String(event.organizer_id) === activeUser);
+  const filteredEvents = useMemo(() => events.filter((event) => {
+    const matchesCategory = category === 'All' || eventCategory(event) === category;
+    const query = search.trim().toLowerCase();
+    const matchesSearch = !query || `${label(event)} ${event.location || ''} ${eventCategory(event)}`.toLowerCase().includes(query);
+    const matchesView = view !== 'hosted' || String(event.organizer_id) === activeUser;
+    return matchesCategory && matchesSearch && matchesView;
+  }), [events, category, search, view, activeUser]);
+
+  function switchRole(nextRole) {
+    setRole(nextRole);
+    setView(nextRole === 'admin' ? 'reports' : 'discover');
+  }
+
+  function notify(message) {
+    setToast(message);
+    window.setTimeout(() => setToast(''), 3400);
+  }
+
+  async function reserveSpot(event) {
+    if (!activeUser) {
+      notify('Choose a user from the menu before reserving a spot.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.register({ user_id: activeUser, event_id: event.id });
+      notify('Your spot is reserved.');
+      await loadData();
+    } catch (requestError) {
+      notify(requestError.message || 'Could not reserve this spot.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function showDetails(event) {
+    try {
+      const response = await api.event(event.id);
+      setModal({ kind: 'details', event: response?.event || response || event });
+    } catch {
+      setModal({ kind: 'details', event });
+    }
+  }
+
+  async function showAttendees(event) {
+    try {
+      const response = await api.attendees(event.id);
+      setModal({ kind: 'attendees', event, attendees: rows(response) });
+    } catch (requestError) {
+      notify(requestError.message || 'Could not load attendees.');
+    }
+  }
+
+  async function publishEvent(formEvent) {
+    formEvent.preventDefault();
+    if (!activeUser) {
+      notify('Choose an organizer from the user menu first.');
+      return;
+    }
+    const form = new FormData(formEvent.currentTarget);
+    const event = {
+      title: form.get('title'),
+      description: form.get('description'),
+      category: form.get('category'),
+      date: form.get('date'),
+      location: form.get('location'),
+      capacity: Number(form.get('capacity')),
+      organizer_id: activeUser,
+    };
+    setBusy(true);
+    try {
+      await api.createEvent(event);
+      setModal(null);
+      notify('Your event is published.');
+      await loadData();
+    } catch (requestError) {
+      notify(requestError.message || 'Could not publish this event.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const studentTabs = [
+    { id: 'discover', text: 'Discover Events', icon: Compass },
+    { id: 'passes', text: 'My Passes', icon: Ticket },
+  ];
+  const roleTabs = role === 'organizer'
+    ? [...studentTabs, { id: 'hosted', text: 'Organizer Studio', icon: CalendarDays }]
+    : role === 'admin'
+      ? [{ id: 'reports', text: 'Platform Reports', icon: LayoutDashboard }, studentTabs[0]]
+      : studentTabs;
+
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <div className="topbar-inner">
+          <a className="brand" href="#top" onClick={() => setView('discover')} aria-label="StudentHub home">
+            <span className="brand-icon"><Activity size={23} strokeWidth={2.4} /></span>
+            <span className="brand-copy"><strong>StudentHub</strong><small>Northgate State</small></span>
+          </a>
+          <nav className="main-nav" aria-label="Main navigation">
+            {roleTabs.map(({ id, text, icon: Icon }) => (
+              <button className={`nav-link ${view === id ? 'selected' : ''}`} key={id} onClick={() => setView(id)}>
+                <Icon size={16} />{text}
+              </button>
+            ))}
+          </nav>
+          <div className="account-controls">
+            <label className="select-control"><span>Role</span>
+              <select aria-label="Select role" value={role} onChange={(event) => switchRole(event.target.value)}>
+                <option value="student">Student</option><option value="organizer">Organizer</option><option value="admin">Admin</option>
+              </select><ChevronDown className="select-chevron" size={14} />
+            </label>
+            <label className="select-control user-select"><span className="connection-dot" />
+              <span className="control-caption">DB ID</span>
+              <select aria-label="Select database user" value={activeUser} onChange={(event) => setActiveUser(event.target.value)}>
+                {!users.length && <option value="">No users found</option>}
+                {users.map((user) => <option key={userId(user)} value={userId(user)}>{user.name || user.email || userId(user)}</option>)}
+              </select><ChevronDown className="select-chevron" size={14} />
+            </label>
+            <button className="icon-button refresh-button" onClick={loadData} aria-label="Refresh data" title="Refresh data"><RefreshCw size={17} /></button>
+          </div>
+        </div>
+      </header>
+
+      <main className="workspace" id="top">
+        {error && <div className="error-banner" role="alert"><CircleHelp size={19} /><span><strong>Some live data could not load.</strong> {error}</span><button onClick={loadData}>Retry</button></div>}
+
+        {view === 'reports' || role === 'admin' ? (
+          <Reports events={events} users={users} registrations={registrations} loading={loading} onRefresh={loadData} />
+        ) : view === 'passes' ? (
+          <Passes registrations={myRegistrations} events={events} allRegistrations={registrations} onDetails={showDetails} onBrowse={() => setView('discover')} />
+        ) : (
+          <>
+            <RoleBanner role={role} firstName={firstName} email={currentUser?.email} passCount={myRegistrations.length} hostedCount={hostedEvents.length} onPasses={() => setView('passes')} onCreate={() => setModal({ kind: 'create' })} />
+            <section className="event-section">
+              <div className="section-heading">
+                <div><span className="eyebrow">CAMPUS CALENDAR</span><h2>{view === 'hosted' ? 'Your hosted events' : 'Find your next campus moment'}</h2><p>Good plans start with people. Find something happening on campus.</p></div>
+                {role === 'organizer' && <button className="button button-secondary" onClick={() => setModal({ kind: 'create' })}><Plus size={17} /> Create Event</button>}
+              </div>
+              <div className="filter-row">
+                <div className="category-list" role="group" aria-label="Filter events by category">
+                  {categories.map((item) => <button key={item} className={`category-pill ${category === item ? 'active' : ''}`} onClick={() => setCategory(item)}>{item}</button>)}
+                </div>
+                <label className="search-box"><Search size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search campus events" /></label>
+              </div>
+              {loading ? <LoadingState /> : filteredEvents.length ? (
+                <div className="event-grid">
+                  {filteredEvents.map((event, index) => {
+                    const count = registrationsFor(registrations, event).length;
+                    const registered = myRegistrations.some((item) => String(item.event_id) === String(event.id));
+                    const isOwner = role === 'organizer' && String(event.organizer_id) === activeUser;
+                    return <EventCard key={event.id ?? index} event={event} count={count} registered={registered} isOwner={isOwner} role={role} busy={busy} onDetails={() => showDetails(event)} onReserve={() => reserveSpot(event)} onAttendees={() => showAttendees(event)} />;
+                  })}
+                </div>
+              ) : <EmptyState title={events.length ? 'No matching events found' : 'No events to show yet'} text={events.length ? 'Try another category or search term.' : 'When campus events are added, they will appear here.'} />}
+            </section>
+          </>
+        )}
+      </main>
+
+      <footer className="site-footer"><span>StudentHub Campus Network · Northgate State</span><span>Connected tables: users · events · registrations</span></footer>
+
+      {toast && <div className="toast" role="status"><BadgeCheck size={18} /><span>{toast}</span><button onClick={() => setToast('')} aria-label="Dismiss message"><X size={15} /></button></div>}
+      {modal && <Dialog modal={modal} events={events} registrations={registrations} busy={busy} onClose={() => setModal(null)} onCreate={publishEvent} onReserve={reserveSpot} />}
+    </div>
+  );
+}
+
+function RoleBanner({ role, firstName, email, passCount, hostedCount, onPasses, onCreate }) {
+  const content = role === 'organizer'
+    ? { badge: 'ORGANIZER MODE', title: `Launch campus events, ${firstName}.`, text: `Publish events, meet your attendees, and browse the campus calendar. You have ${hostedCount} hosted ${hostedCount === 1 ? 'event' : 'events'}.` }
+    : { badge: 'STUDENT MODE', title: `Find your next campus moment, ${firstName}.`, text: `Browse live events across Northgate State and reserve your spot in one click. You have ${passCount} active ${passCount === 1 ? 'pass' : 'passes'}.` };
+  return (
+    <section className="role-banner">
+      <div className="role-message"><div className="role-meta"><span className={`mode-badge ${role}`}>{content.badge}</span>{email && <span className="user-email">{email}</span>}</div><h1>{content.title}</h1><p>{content.text}</p></div>
+      {role === 'organizer' ? <button className="button button-secondary" onClick={onCreate}><Plus size={18} /> Create Event</button> : <button className="button button-outline" onClick={onPasses}><Ticket size={17} /> My Passes <span className="button-count">{passCount}</span></button>}
+    </section>
+  );
+}
+
+function EventCard({ event, count, registered, isOwner, role, busy, onDetails, onReserve, onAttendees }) {
+  const capacity = Number(event.capacity || 100);
+  const percent = Math.min(100, Math.round((count / capacity) * 100));
+  const status = attendanceStatus(event, count);
+  const image = event.image_url || event.image || `https://images.unsplash.com/${photos[(String(event.id || 'a').length) % photos.length]}?auto=format&fit=crop&w=1000&q=82`;
+  return (
+    <article className="event-card">
+      <div className="card-cover" style={{ backgroundImage: `linear-gradient(180deg, rgba(15,26,56,.02), rgba(15,26,56,.2)), url("${image}")` }}>
+        <span className={`status-badge ${status.toLowerCase().replace(' ', '-')}`}>{status}</span>
+        {isOwner && <span className="owner-badge">YOUR EVENT</span>}
+        <span className="cover-spark">✳</span>
+      </div>
+      <div className="event-card-body">
+        <div className="card-kicker"><span>{eventCategory(event)}</span><span>{count} / {event.capacity || '∞'} spots</span></div>
+        <h3>{label(event)}</h3>
+        <p className="event-description">{event.description || 'A chance to connect, learn, and enjoy campus life.'}</p>
+        <div className="event-details"><span><CalendarDays size={16} />{eventDate(event)}</span><span><MapPin size={16} />{event.location || 'Campus'}</span></div>
+        <div className="capacity-track" aria-label={`${percent}% capacity`}><span className={status.toLowerCase().replace(' ', '-')} style={{ width: `${percent}%` }} /></div>
+      </div>
+      <div className="event-card-footer">
+        <button className="button button-outline button-small" onClick={onDetails}>Details <ArrowRight size={14} /></button>
+        {isOwner && <button className="button button-secondary button-small" onClick={onAttendees}><Users size={15} /> Attendees</button>}
+        {role !== 'admin' && <button className={`button button-small ${registered ? 'button-success' : 'button-primary'}`} onClick={onReserve} disabled={registered || status === 'FULL' || busy}>
+          {registered ? <><Check size={15} /> Registered</> : status === 'FULL' ? 'Event Full' : 'Reserve Spot'}
+        </button>}
+      </div>
+    </article>
+  );
+}
+
+function Passes({ registrations, events, allRegistrations, onDetails, onBrowse }) {
+  const passes = registrations.map((registration) => ({ registration, event: events.find((event) => String(event.id) === String(registration.event_id)) })).filter((item) => item.event);
+  return (
+    <>
+      <section className="role-banner passes-banner"><div className="role-message"><div className="role-meta"><span className="mode-badge student">YOUR CAMPUS CALENDAR</span></div><h1>My registered passes</h1><p>All the campus events you have saved your spot for.</p></div><button className="button button-primary" onClick={onBrowse}><Compass size={17} /> Browse events</button></section>
+      {passes.length ? <div className="passes-list">{passes.map(({ registration, event }) => <article className="pass-row" key={registration.id || `${event.id}-${registration.user_id}`}><div className="pass-icon"><Ticket size={22} /></div><div className="pass-copy"><span className="eyebrow">{eventCategory(event)}</span><h3>{label(event)}</h3><p><CalendarDays size={15} /> {eventDate(event)} <MapPin size={15} /> {event.location || 'Campus'}</p></div><span className="pass-attendance">{registrationsFor(allRegistrations, event).length} / {event.capacity || '∞'}</span><button className="button button-outline button-small" onClick={() => onDetails(event)}>View pass</button></article>)}</div> : <EmptyState title="No passes yet" text="Browse campus events and reserve your first spot." action={<button className="button button-primary" onClick={onBrowse}>Explore events</button>} />}
+    </>
+  );
+}
+
+function Reports({ events, users, registrations, loading, onRefresh }) {
+  const totals = events.reduce((sum, event) => sum + Number(event.capacity || 0), 0);
+  const averageFill = events.length ? Math.round(events.reduce((sum, event) => sum + registrationsFor(registrations, event).length / Number(event.capacity || 100), 0) / events.length * 100) : 0;
+  const stats = [
+    { label: 'TOTAL EVENTS', value: events.length, note: 'Across campus categories', icon: CalendarDays, color: 'blue' },
+    { label: 'REGISTRATIONS', value: registrations.length, note: 'Live campus signups', icon: Ticket, color: 'green' },
+    { label: 'AVG CAPACITY FILL', value: `${averageFill}%`, note: `${totals} total campus seats`, icon: Activity, color: 'orange' },
+    { label: 'DATABASE USERS', value: users.length, note: 'Connected campus accounts', icon: Users, color: 'violet' },
+  ];
+  return (
+    <>
+      <section className="role-banner report-banner"><div className="role-message"><div className="role-meta"><span className="mode-badge admin">ADMIN REPORTS</span></div><h1>Campus engagement &amp; capacity reports</h1><p>Live overview across {events.length} campus events and {users.length} database accounts.</p></div><button className="button button-primary" onClick={onRefresh}><RefreshCw size={16} /> Refresh report</button></section>
+      <section className="stats-grid">{stats.map(({ label: statLabel, value, note, icon: Icon, color }) => <article className="stat-card" key={statLabel}><div className={`stat-icon ${color}`}><Icon size={20} /></div><span className="eyebrow">{statLabel}</span><strong>{value}</strong><p>{note}</p></article>)}</section>
+      <section className="report-layout">
+        <div className="panel report-table-panel"><div className="panel-heading"><div><span className="eyebrow">LIVE DATABASE</span><h2>Event registration report</h2></div><span className="table-hint">events · registrations</span></div>
+          {loading ? <LoadingState /> : events.length ? <div className="table-scroll"><table><thead><tr><th>Event title</th><th>Organizer</th><th>Fill</th><th>Status</th></tr></thead><tbody>{events.map((event) => {
+            const count = registrationsFor(registrations, event).length;
+            const percent = Math.min(100, Math.round(count / Number(event.capacity || 100) * 100));
+            const status = attendanceStatus(event, count);
+            return <tr key={event.id}><td><strong>{label(event)}</strong><small>{eventCategory(event)}</small></td><td className="mono-cell">{String(event.organizer_id || '—').slice(0, 14)}</td><td className="mono-cell">{count}/{event.capacity || '—'} <span className="fill-percent">({percent}%)</span></td><td><span className={`status-badge table-status ${status.toLowerCase().replace(' ', '-')}`}>{status}</span></td></tr>;
+          })}</tbody></table></div> : <p className="panel-empty">No event data is available yet.</p>}
+        </div>
+        <aside className="panel utilization-panel"><div className="panel-heading"><div><span className="eyebrow">SEAT AVAILABILITY</span><h2>Capacity utilization</h2></div></div>
+          <div className="utilization-list">{events.slice(0, 8).map((event) => {
+            const count = registrationsFor(registrations, event).length;
+            const percent = Math.min(100, Math.round(count / Number(event.capacity || 100) * 100));
+            return <div className="utilization-item" key={event.id}><div className="utilization-label"><span>{label(event)}</span><strong>{percent}%</strong></div><div className="capacity-track"><span style={{ width: `${percent}%` }} /></div><small>{count} of {event.capacity || '—'} seats reserved</small></div>;
+          })}{!events.length && <p className="panel-empty">Capacity data will appear when events are added.</p>}</div>
+        </aside>
+      </section>
+      <div className="report-footnote"><ArrowDownToLine size={15} /> Metrics update when you refresh the report.</div>
+    </>
+  );
+}
+
+function Dialog({ modal, events, registrations, busy, onClose, onCreate, onReserve }) {
+  const event = modal.event;
+  const closeOnBackdrop = (click) => { if (click.target === click.currentTarget) onClose(); };
+  return (
+    <div className="modal-backdrop" onMouseDown={closeOnBackdrop}>
+      <section className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-heading">
+        <button className="icon-button modal-close" onClick={onClose} aria-label="Close dialog"><X size={19} /></button>
+        {modal.kind === 'create' ? <>
+          <span className="eyebrow">ORGANIZER STUDIO</span><h2 id="modal-heading">Create campus event</h2><p className="modal-intro">Share something great with your campus community.</p>
+          <form className="event-form" onSubmit={onCreate}>
+            <label>Event title<input name="title" required placeholder="e.g. Midnight Robotics Build-Off" /></label>
+            <div className="form-grid"><label>Capacity<input name="capacity" type="number" min="1" max="5000" defaultValue="40" required /></label><label>Category<select name="category">{categories.slice(1).map((item) => <option key={item}>{item}</option>)}</select></label></div>
+            <div className="form-grid"><label>Location<input name="location" required placeholder="Innovation Lab 204" /></label><label>Date<input name="date" type="date" required /></label></div>
+            <label>Description<textarea name="description" rows="3" placeholder="What should students expect?" /></label>
+            <div className="modal-actions"><button type="button" className="button button-outline" onClick={onClose}>Cancel</button><button className="button button-primary" disabled={busy}>{busy ? 'Publishing…' : 'Publish event'}</button></div>
+          </form>
+        </> : modal.kind === 'attendees' ? <>
+          <span className="eyebrow">EVENT ROSTER</span><h2 id="modal-heading">{label(event)} attendees</h2><p className="modal-intro">{modal.attendees.length} {modal.attendees.length === 1 ? 'person has' : 'people have'} reserved a spot.</p>
+          <div className="attendee-list">{modal.attendees.length ? modal.attendees.map((person, index) => <div className="attendee-row" key={person.id || index}><span className="avatar-dot">{(person.name || person.email || person.user_id || 'S').slice(0, 1).toUpperCase()}</span><span>{person.name || person.email || person.user_id || 'Student'}</span><Check size={16} /></div>) : <p className="panel-empty">No registrations yet.</p>}</div>
+          <div className="modal-actions"><button className="button button-primary" onClick={onClose}>Done</button></div>
+        </> : <>
+          <span className="eyebrow">EVENT DETAILS</span><h2 id="modal-heading">{label(event)}</h2><p className="modal-intro">{event.description || 'Join your campus community for this event.'}</p>
+          <div className="detail-list"><p><CalendarDays size={17} />{eventDate(event)}</p><p><MapPin size={17} />{event.location || 'Campus'}</p><p><Users size={17} />{registrationsFor(registrations, event).length} / {event.capacity || '∞'} spots reserved</p></div>
+          <div className="modal-actions"><button className="button button-outline" onClick={onClose}>Close</button><button className="button button-primary" disabled={busy || attendanceStatus(event, registrationsFor(registrations, event).length) === 'FULL'} onClick={() => { onReserve(event); onClose(); }}>{busy ? 'Please wait…' : 'Reserve a spot'}</button></div>
+        </>}
+      </section>
+    </div>
+  );
+}
+
+function LoadingState() {
+  return <div className="loading-state"><span className="loading-spinner" /><span>Loading live campus data…</span></div>;
+}
+
+function EmptyState({ title, text, action }) {
+  return <div className="empty-state"><span className="empty-icon"><CalendarDays size={22} /></span><h3>{title}</h3><p>{text}</p>{action}</div>;
+}
