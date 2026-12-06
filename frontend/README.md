@@ -23,3 +23,5 @@ The frontend expects these backend routes:
 - `GET /api/events/<id>/registrations`
 
 For separate frontend and backend deployments, set `VITE_API_BASE_URL` to the deployed Flask service URL when building the frontend. Set `FRONTEND_ORIGIN` on the backend to the deployed frontend origin if you want to restrict browser access to one site.
+
+The production frontend currently uses `https://rohit-new-1.onrender.com` when no `VITE_API_BASE_URL` override is provided.
